@@ -5750,6 +5750,11 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 	else if (!config_JSON.PATH) config_JSON.PATH = '/';
 	if (!config_JSON.ALPN) config_JSON.ALPN = "";
 
+	// 节点名前缀：环境变量 ISP_PREFIX 优先，其次 config.json 里的 ISP_PREFIX。
+	// 例如 ISP_PREFIX="日本" 会得到「日本优选01」「日本电信优选01」「日本联通优选01」。
+	if (env.ISP_PREFIX) config_JSON.ISP_PREFIX = env.ISP_PREFIX;
+	if (typeof config_JSON.ISP_PREFIX !== 'string') config_JSON.ISP_PREFIX = '';
+
 	if (!config_JSON.gRPC模式) config_JSON.gRPC模式 = 'gun';
 	if (!config_JSON.SS) config_JSON.SS = { 加密方式: "aes-128-gcm", TLS: false };
 
@@ -5898,14 +5903,21 @@ async function 生成随机IP(request, count = 16, 指定端口 = -1) {
 	const url = new URL(request.url);
 	const 查询参数运营商 = String(url.searchParams.get('cnIspCode') || '').toLowerCase();
 	const 运营商文件标识 = ['ct', 'cu', 'cmcc', 'cf'].includes(查询参数运营商) ? 查询参数运营商 : 识别运营商(request);
-	const 运营商名称映射 = {
+	const 自定义前缀 = String((config_JSON && config_JSON.ISP_PREFIX) || '').trim();
+	const 运营商名称映射 = 自定义前缀 ? {
+		// ISP_PREFIX="日本" 生成「日本优选」「日本电信优选」「日本联通优选」「日本移动优选」
+		cmcc: 自定义前缀 + '移动优选',
+		cu: 自定义前缀 + '联通优选',
+		ct: 自定义前缀 + '电信优选',
+		cf: 自定义前缀 + '优选',
+	} : {
 		cmcc: 'CF移动优选',
 		cu: 'CF联通优选',
 		ct: 'CF电信优选',
 		cf: 'CF官方优选',
 	};
 	const cidr_url = 运营商文件标识 === 'cf' ? `https://raw.githubusercontent.com/${特征码字典[1]}/${特征码字典[1]}/main/CF-CIDR.txt` : `https://raw.githubusercontent.com/${特征码字典[1]}/${特征码字典[1]}/main/CF-CIDR/${运营商文件标识}.txt`;
-	const cfname = 运营商名称映射[运营商文件标识] || 'CF官方优选';
+	const cfname = 运营商名称映射[运营商文件标识] || (自定义前缀 ? 自定义前缀 + '优选' : 'CF官方优选');
 	const cfport = [443, 2053, 2083, 2087, 2096, 8443];
 	let cidrList = [];
 	try { const res = await fetch(cidr_url); cidrList = res.ok ? await 整理成数组(await res.text()) : ['104.16.0.0/13'] } catch { cidrList = ['104.16.0.0/13'] }
@@ -5922,7 +5934,8 @@ async function 生成随机IP(request, count = 16, 指定端口 = -1) {
 		const 目标端口 = 指定端口 === -1
 			? cfport[Math.floor(Math.random() * cfport.length)]
 			: 指定端口;
-		return `${ip}:${目标端口}#${cfname}${index + 1}`;
+		// 两位补零：日本01、日本02……超过 99 时自然变三位
+		return `${ip}:${目标端口}#${cfname}${String(index + 1).padStart(2, '0')}`;
 	});
 	return [randomIPs, randomIPs.join('\n')];
 }
